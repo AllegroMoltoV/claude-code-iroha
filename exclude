@@ -1,0 +1,9 @@
+.prompts
+.appendix
+.idea
+.vscode
+.tmp
+.logs
+.reports
+.claude
+CLAUDE.md
