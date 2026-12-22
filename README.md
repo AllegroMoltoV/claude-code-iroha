@@ -1,6 +1,6 @@
 # claude-code-iroha
 
-[![a11v lab](https://a11v.dev/badge.svg)](https://a11v.dev/)
+[![a11v lab](https://a11v.dev/badge.svg)](https://a11v.dev/my-claude-code-rules)
 
 Claude Code で使用する開発ルール集です。調査と検証、伝え方、操作、言葉づかい、記録と置き場所、Markdown の体裁の規約と、プロジェクト初期セットアップの自動化をまとめています。
 
@@ -222,6 +222,6 @@ MIT License。詳細は [LICENSE](LICENSE) を参照してください。
 
 <img src="https://raw.githubusercontent.com/AllegroMoltoV/a11v-dev/main/site/assets/logo-on-light.svg#gh-light-mode-only" alt="a11v lab" width="120"><img src="https://raw.githubusercontent.com/AllegroMoltoV/a11v-dev/main/site/assets/logo-on-dark.svg#gh-dark-mode-only" alt="a11v lab" width="120">
 
-by [a11v lab](https://a11v.dev/).
+by [a11v lab](https://a11v.dev/my-claude-code-rules).
 
-a11v lab のロゴは、このリポジトリのライセンスの対象外です。
+a11v lab のロゴは、このリポジトリのライセンスの対象外です。 / The a11v lab logo is not covered by this repository's license.
