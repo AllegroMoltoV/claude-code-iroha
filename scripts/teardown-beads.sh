@@ -31,8 +31,9 @@ CLAUDE_DIR="${HOME}/.claude"
 SETTINGS="${CLAUDE_DIR}/settings.json"
 BACKUP="${CLAUDE_DIR}/settings.json.pre-beads.bak"
 
-STATE_CMD='bd list --status=in_progress 2>/dev/null; bd ready 2>/dev/null; bd blocked 2>/dev/null; true'
-STOP_CMD="${REPO_ROOT}/scripts/beads-stop-nudge.sh"
+# 以前の版が登録したフック。完全一致で判定して取り除く。
+LEGACY_CMDS='["bd prime", "bd prime --hook-json", "bd list --status=in_progress 2>/dev/null; bd ready 2>/dev/null; bd blocked 2>/dev/null; true"]'
+PRIME_CMD='bd prime --no-memories --hook-json'
 
 echo "=== Beads グローバル導入の取り消し $(date '+%Y-%m-%d %H:%M:%S') ==="
 
@@ -66,14 +67,19 @@ if [ "${1:-}" = "--restore" ]; then
   cp -p "${BACKUP}" "${SETTINGS}"
   echo "[run ] settings.json をバックアップから復元した"
 else
-  # 状態復元 hook と記録漏れ通知 hook を削除する
+  # セッション開始時の hook と記録漏れ通知 hook を削除する
   # Stop はスクリプト名で判定する。完全一致にすると、リポジトリを移設したあとに
   # 古いパスのエントリを取り除けない。setup 側と同じ判定にそろえている。
   TMP="$(mktemp)"
-  jq --arg cmd "${STATE_CMD}" '
+  jq --argjson legacy "${LEGACY_CMDS}" --arg prime "${PRIME_CMD}" '
+    def ours: (.command? // "") as $c
+      | ($legacy | index($c)) != null or $c == $prime or ($c | contains("beads-session-start.sh"));
+    def drop_ours: map(
+      if any(.hooks[]?; ours) then .hooks |= map(select(ours | not)) | select(.hooks | length > 0)
+      else . end);
     def is_nudge: (.hooks // []) | map(.command? // "") | any(endswith("beads-stop-nudge.sh"));
     (if (.hooks.SessionStart? | type) == "array" then
-      .hooks.SessionStart |= map(select(([.hooks[]?.command] | index($cmd)) | not))
+      .hooks.SessionStart |= drop_ours
     else . end)
     | (if (.hooks.Stop? | type) == "array" then
       .hooks.Stop |= map(select(is_nudge | not))
