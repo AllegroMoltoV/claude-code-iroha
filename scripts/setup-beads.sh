@@ -11,10 +11,9 @@
 #   1. bd と jq の導入確認
 #   2. 匿名利用統計の送信を停止
 #   3. ~/.claude/settings.json のバックアップ (初回のみ)
-#   4. bd 公式のグローバル SessionStart hook を導入 (bd prime)
-#   5. タスク状態を復元する SessionStart hook を追加 (重複時は追加しない)
+#   4. SessionStart hook を 3 件、Stop hook を 1 件登録 (以前の版の登録は置き換える)
 #      あわせて env に BD_NO_GIT_OPS=false を設定 (未設定のときだけ)
-#   6. ~/.claude/rules/placement.md に運用ルールを配置 (bootstrap.sh で配置済みなら何もしない)
+#   5. ~/.claude/rules/placement.md に運用ルールを配置 (bootstrap.sh で配置済みなら何もしない)
 
 set -euo pipefail
 
@@ -37,9 +36,15 @@ BACKUP="${CLAUDE_DIR}/settings.json.pre-beads.bak"
 RULES_SRC="${REPO_ROOT}/rules/placement.md"
 RULES_DST="${CLAUDE_DIR}/rules/placement.md"
 
-# セッション開始時と compaction 後にタスク状態を復元する。
-# beads 未導入のリポジトリでは全て失敗して無出力になり、末尾の true で正常終了する。
-STATE_CMD='bd list --status=in_progress 2>/dev/null; bd ready 2>/dev/null; bd blocked 2>/dev/null; true'
+# セッション開始時と compaction 後に、定型文、永続メモリ、課題の一覧を復元する。
+# 出力の上限はフックごとに適用されるため、3 件に分けて登録する。
+# bd setup claude --global は使わない。永続メモリを定型文と同じ 1 件のフックで出力し、
+# 上限を超えたリポジトリで永続メモリが文脈に入らなくなるためである。
+PRIME_CMD='bd prime --no-memories --hook-json'
+
+# 以前の版が登録したフック。完全一致で判定して取り除く。
+LEGACY_CMDS='["bd prime", "bd prime --hook-json", "bd list --status=in_progress 2>/dev/null; bd ready 2>/dev/null; bd blocked 2>/dev/null; true"]'
+SESSION_CMD="${REPO_ROOT}/scripts/beads-session-start.sh"
 
 # 応答を終える直前に、記録漏れの可能性があるときだけ通知する。
 # 条件付き + レート制限でループを防いでいる。詳細はスクリプト冒頭のコメントを参照。
@@ -80,34 +85,14 @@ else
   echo "[skip] ${SETTINGS} が無いためバックアップは不要"
 fi
 
-# 4. bd 公式のグローバル hook
-# --check は project 側 CLAUDE.md が無いと終了コード 1 を返す。pipefail の影響を避けるため
-# 出力を変数に取ってから判定する。
-CHECK_OUT="$(bd setup claude --check 2>&1 || true)"
-if printf '%s' "${CHECK_OUT}" | grep -q "Global hooks installed"; then
-  echo "[skip] bd prime の hook は導入済み"
-else
-  echo "[run ] bd prime の hook を導入する"
-  # bd setup claude --global は cwd に project 用 CLAUDE.md も新規作成する。
-  # グローバル導入では hook が文脈を注入するため不要なので、自分が作らせた分だけ元に戻す。
-  CLAUDE_MD_EXISTED=0
-  [ -f "${PWD}/CLAUDE.md" ] && CLAUDE_MD_EXISTED=1
-  bd setup claude --global
-  if [ "${CLAUDE_MD_EXISTED}" -eq 0 ] && [ -f "${PWD}/CLAUDE.md" ]; then
-    rm "${PWD}/CLAUDE.md"
-    echo "[run ] 副産物として生成された ${PWD}/CLAUDE.md を削除した"
-  fi
-fi
-
-# 5. 状態復元 hook (冪等)
+# 4. フックの登録 (冪等)
 if [ ! -f "${SETTINGS}" ]; then
+  mkdir -p "${CLAUDE_DIR}"
   echo '{}' > "${SETTINGS}"
 fi
 
 TMP="$(mktemp)"
-# SessionStart はコマンド文字列がパスを含まないため、完全一致で判定できる。
-#
-# Stop はスクリプトの絶対パスを持つ。リポジトリの位置が変わると文字列が一致せず、
+# スクリプトのフックは絶対パスを持つ。リポジトリの位置が変わると文字列が一致せず、
 # 完全一致で判定すると古いエントリが残ったまま新しいエントリが増える。実際に
 # 移設した環境で、同じ通知が 2 回発火する状態が発生した。
 # そこでスクリプト名で判定し、該当するエントリをすべて取り除いてから現在のパスで
@@ -118,17 +103,23 @@ TMP="$(mktemp)"
 # (bd 1.1.2 で実測、1.3.2 まで同じ処理)。そうなると、どのリポジトリでも bd prime が
 # 「git 操作をしない」と注入する。環境変数はこの yaml より優先されるため、Claude Code の
 # env で false に固定する。依頼者が値を設定済みなら、その値を尊重して上書きしない。
-jq --arg cmd "${STATE_CMD}" --arg stop "${STOP_CMD}" '
+jq --argjson legacy "${LEGACY_CMDS}" --arg prime "${PRIME_CMD}" \
+   --arg session "${SESSION_CMD}" --arg stop "${STOP_CMD}" '
+  def ours: (.command? // "") as $c
+    | ($legacy | index($c)) != null or $c == $prime or ($c | contains("beads-session-start.sh"));
+  def drop_ours: map(
+    if any(.hooks[]?; ours) then .hooks |= map(select(ours | not)) | select(.hooks | length > 0)
+    else . end);
+  def entry($cmd): {"matcher": "", "hooks": [{"type": "command", "command": $cmd}]};
   def is_nudge: (.hooks // []) | map(.command? // "") | any(endswith("beads-stop-nudge.sh"));
   .env //= {}
   | .env.BD_NO_GIT_OPS //= "false"
   | .hooks //= {}
   | .hooks.SessionStart //= []
   | .hooks.Stop //= []
-  | if ([.hooks.SessionStart[]?.hooks[]?.command] | index($cmd))
-    then .
-    else .hooks.SessionStart += [{"matcher": "", "hooks": [{"type": "command", "command": $cmd}]}]
-    end
+  | .hooks.SessionStart |= (
+      drop_ours + [entry($prime), entry($session + " memories"), entry($session + " state")]
+    )
   | .hooks.Stop |= (
       map(select(is_nudge | not))
       + [{"matcher": "", "hooks": [{"type": "command", "command": $stop}]}]
@@ -147,10 +138,10 @@ if diff -q "${SETTINGS}" "${TMP}" >/dev/null 2>&1; then
 else
   cat "${TMP}" > "${SETTINGS}"
   rm -f "${TMP}"
-  echo "[run ] SessionStart と Stop の hook、BD_NO_GIT_OPS を追加した"
+  echo "[run ] SessionStart と Stop の hook、BD_NO_GIT_OPS を登録した"
 fi
 
-# 6. 運用ルール (symlink で配置。コピーしないためドリフトが起きない)
+# 5. 運用ルール (symlink で配置。コピーしないためドリフトが起きない)
 mkdir -p "${CLAUDE_DIR}/rules"
 link_rule "${RULES_SRC}" "${RULES_DST}"
 

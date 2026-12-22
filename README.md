@@ -151,6 +151,7 @@ bash "${MY_CLAUDE_RULES}/scripts/detect-legacy.sh"
 | `setup-beads.sh` | Beads のフックを `~/.claude/settings.json` へ追加 |
 | `teardown-beads.sh` | Beads の導入を取り消す |
 | `verify-beads.sh` | Beads の動作を検証する |
+| `beads-session-start.sh` | 永続メモリと課題の一覧を渡す SessionStart フック |
 | `beads-stop-nudge.sh` | 記録漏れを促す Stop フック |
 | `setup-hooks.sh` | 規約フックを `~/.claude/settings.json` へ追加 |
 | `hooks/md-lint.py` | Markdown の全角かっこ・全角コロンと、日本語に隣接するダブルクオートを指摘する PostToolUse フック。ブログの原稿では、置き換える語とひらがなで書く語も指摘する |
@@ -190,6 +191,8 @@ Beads、`bd remember`、ルールファイル、`local.md` への記録の振り
 
 Beads の取り消しは `teardown-beads.sh --restore` です。運用ルールの `placement.md` は、Beads を使わないプロジェクトの規約も収めているため削除しません。`settings.json` をバックアップから復元し、`bd` が `CLAUDE.md` へ追記した管理ブロックも取り除きます。匿名利用統計は自動では戻しません。`bd` 本体と各リポジトリの `.beads/` も削除しません。
 
+SessionStart のフックは、`bd prime` の定型文、永続メモリ、課題の一覧の 3 件に分けて登録します。Claude Code がフックの出力を 1 件につき 10,000 文字で制限し、超えた出力の先頭だけを文脈に入れるためです。永続メモリだけで上限を超えるリポジトリでは、本文の代わりにキーの一覧を渡します。入り切らないキーは件数で示します。データベースのロックなどで読み込めないときは再試行し、読み込めなければその事実と手動で読むコマンドを Claude に伝えます。再試行の時間は `BD_SESSION_START_RETRY_SEC` で変えられます。
+
 Stop フックは応答の終了を止めません。`decision: block` を返しますが、Claude Code 2.1.224 ではこれが提案として扱われます。記録を強制する仕組みではなく、記録漏れに気づかせる仕組みです。発火の間隔は `BD_STOP_STALE_SEC` と `BD_STOP_COOLDOWN_SEC` で変えられます。
 
 規約フックが扱うのは、字句で確実に判定できる規則だけです。`md-lint.py` は書き込みを取り消さず、違反の箇所を Claude へ返して修正させます。検査するのは作業中のディレクトリの配下にある `.md` だけで、フロントマターとコードは除きます。`.appendix/BLOGS/` の配下にある `*-draft.md` では、`technical-blog-writing` スキルの「語と表記」が定める、置き換える語とひらがなで書く語も検査します。「付く」と「合う」は、直前が行頭・助詞・読点・空白のものだけを検査します。「受け付ける」のような複合語は、単独の動詞と同じ扱いにしてよいことを字句では判定できないためです。
@@ -211,6 +214,7 @@ MIT License。詳細は [LICENSE](LICENSE) を参照してください。
 
 | バージョン | 日付 | 内容 |
 |---|---|---|
+| v3.5.2 | 2026-12-22 | 永続メモリが多いリポジトリやデータベースのロック中に、永続メモリがセッションへ渡らない不具合を直した。SessionStart のフックを 3 件に分け、読み込みの再試行と失敗の通知を加えた。Beads のフックを導入済みの PC では `setup-beads.sh` の再実行が必要である |
 | v3.5.1 | 2026-12-22 | `software-test` スキルの「フィクスチャの仮名」を、`example-user` のような中立な名前を使う規則へ改めた |
 | v3.5.0 | 2026-12-22 | リポジトリを `claude-code-iroha` として作り直した。Codex 版 v1.28.0 の内容を取り込み、GitHub Issue の調査から完了判定までを扱う `github-issues` スキルを追加した。`technical-blog-writing` スキルでは、執筆戦略、検証の目的・条件・結果・判断の接続、提出前の照合を改めた。`wording.md` に「改稿では指示と条件を保つ」を追加し、`formatting.md` の構成の規則を、読み手が最初の判断に必要とする情報を先に置く形へ改めた。`detect-legacy.sh` は、過去の版との一致を同梱のハッシュの一覧で判定する。以前の clone を使っている PC では「以前の版からの移行」の手順が必要である |
 
