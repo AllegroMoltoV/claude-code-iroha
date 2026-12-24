@@ -10,7 +10,7 @@ for mode in symlink copy; do
   root="$HOME/.claude"
   mkdir -p "$root/skills" "$root/rules"
   echo local > "$root/rules/local.md"
-  for n in decision-recording documentation project-terminology ui-writing; do
+  for n in decision-recording documentation project-terminology ui-writing orchestrator; do
     dst="$root/skills/$n"
     for t in "$tmp/rules" "$tmp/missing"; do
       ln -s "$t" "$dst"
@@ -25,11 +25,28 @@ for mode in symlink copy; do
     test "$(cat "$dst/keep")" = private
     mv "$dst" "$HOME/$n"
   done
-  run
-  run
-  file=ui-writing/SKILL.md
+  run > "$tmp/first"
+  run > "$tmp/repeat"
+  for src in "$tmp"/skills/*; do
+    name="${src##*/}"
+    dst="$root/skills/$name"
+    if [ "$mode" = copy ]; then
+      grep -Fqx "  [run ] スキルをコピーした: $name" "$tmp/first"
+      grep -Fqx "  [skip] スキルのコピーを確認した: $name" "$tmp/repeat"
+      test ! -L "$dst"
+      diff -rq "$src" "$dst"
+    else
+      grep -Fqx "  [run ] スキルのリンクを作成した: $name" "$tmp/first"
+      grep -Fqx "  [skip] スキルのリンクを確認した: $name" "$tmp/repeat"
+      test "$(readlink "$dst")" = "$src"
+    fi
+  done
+  file=orchestrator/SKILL.md
   echo update >> "$tmp/skills/$file"
-  run
+  run > "$tmp/update"
+  if [ "$mode" = copy ]; then
+    grep -Fqx "  [run ] スキルのコピーを更新した: orchestrator" "$tmp/update"
+  fi
   cmp "$root/skills/$file" "$tmp/skills/$file"
   test "$(cat "$root/rules/local.md")" = local
   if [ "$mode" = copy ]; then

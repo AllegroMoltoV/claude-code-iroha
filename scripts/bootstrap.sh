@@ -22,11 +22,9 @@
 #   --no-beads            Beads の初期化を行わない
 #   --target <dir>        対象ディレクトリ (既定はカレントディレクトリ)
 #
-# グローバルの rules と skill は symlink で配置する。コピーしないため
-# 原本を編集すれば即座に反映され、同期のずれが起きない。
+# ルールとスキルをシンボリックリンクで配置し、作成できない環境ではコピーする。
 #
-# 本スクリプトは自身の位置からリポジトリルートを求めるため、リポジトリを
-# どこへ置いても動作する。リポジトリへは一切書き込まない。
+# --global-only の実行ログをリポジトリの .logs/ に残す。
 
 set -euo pipefail
 
@@ -76,7 +74,7 @@ exec > >(tee -a "${LOG_FILE}") 2>&1
 CLAUDE_DIR="${HOME}/.claude"
 
 if [ "${GLOBAL_ONLY}" -eq 1 ]; then
-  echo "=== グローバルの初回セットアップ $(date '+%Y-%m-%d %H:%M:%S') ==="
+  echo "=== グローバルのセットアップ $(date '+%Y-%m-%d %H:%M:%S') ==="
 else
   echo "=== プロジェクトのセットアップ $(date '+%Y-%m-%d %H:%M:%S') ==="
   echo "対象:     ${TARGET}"
@@ -106,7 +104,7 @@ done
 for src in "${REPO_ROOT}"/skills/*/; do
   src="${src%/}"
   if ! check_skill "$src" "${CLAUDE_DIR}/skills/${src##*/}"; then
-    echo "[fail] 管理対象と確認できないスキルを保持します: ${src##*/}" >&2
+    echo "[fail] 同名スキルの競合または照合失敗のため配置を中止します: ${src##*/}" >&2
     exit 1
   fi
 done
@@ -140,7 +138,10 @@ for skill_src in "${REPO_ROOT}"/skills/*/; do
   skill_src="${skill_src%/}"
   skill_dst="${CLAUDE_DIR}/skills/$(basename "${skill_src}")"
   [ -e "${skill_dst}" ] || SKILL_NEW=1
-  link_dir "${skill_src}" "${skill_dst}"
+  if ! link_dir "${skill_src}" "${skill_dst}"; then
+    echo "  [fail] スキルの配置に失敗しました。配置先とログを確認してください: ${skill_dst}" >&2
+    exit 1
+  fi
 done
 
 # 規約フック。settings.json の書き換えは setup-hooks.sh に任せ、ここでは登録の有無だけを見る。
@@ -159,8 +160,10 @@ if [ "${GLOBAL_ONLY}" -eq 1 ]; then
   echo "ログ: ${LOG_FILE}"
   echo
   echo "次の手順"
-  echo "  1. Claude Code を再起動する (skill を認識させるため)"
-  echo "  2. プロジェクト用のフォルダを作り、.prompts/INIT.md をコピーして実行を依頼する"
+  if [ "${SKILL_NEW}" -eq 1 ]; then
+    echo "  新しいセッションで追加したスキルを確認してください。"
+  fi
+  echo "  プロジェクトを始める場合は .prompts/INIT.md をコピーして実行を依頼してください。"
   exit 0
 fi
 
