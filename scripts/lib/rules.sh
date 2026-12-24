@@ -121,27 +121,37 @@ check_skill() {
 }
 
 link_dir() {
-  local src="$1" dst="$2" name="${1##*/}" stage digest
+  local src="$1" dst="$2" name="${1##*/}" stage digest result
   check_skill "$src" "$dst" || return 1
-  if [ -L "$dst" ]; then return 0; fi
-  if [ "$LINK_MODE" = symlink ]; then
-    ln -s "$src" "$dst" && [ -L "$dst" ] || return 1
+  if [ -L "$dst" ]; then
+    echo "  [skip] スキルのリンクを確認した: $name"
     return 0
   fi
-  mkdir -p "${CLAUDE_DIR}/.iroha-skills"
+  if [ "$LINK_MODE" = symlink ]; then
+    ln -s "$src" "$dst" && [ -L "$dst" ] || return 1
+    echo "  [run ] スキルのリンクを作成した: $name"
+    return 0
+  fi
+  mkdir -p "${CLAUDE_DIR}/.iroha-skills" || return 1
+  result="[skip] スキルのコピーを確認した"
   digest="$(skill_digest "$src")" || return 1
   if ! diff -rq "$src" "$dst" >/dev/null 2>&1; then
-    stage="$(mktemp -d "${CLAUDE_DIR}/.iroha-skills/update.XXXXXXXX")"
+    result="[run ] スキルをコピーした"
+    stage="$(mktemp -d "${CLAUDE_DIR}/.iroha-skills/update.XXXXXXXX")" || return 1
     cp -R "$src" "$stage/new" || return 1
     diff -rq "$src" "$stage/new" >/dev/null || return 1
-    if [ -d "$dst" ]; then mv "$dst" "$stage/old" || return 1; fi
+    if [ -d "$dst" ]; then
+      result="[run ] スキルのコピーを更新した"
+      mv "$dst" "$stage/old" || return 1
+    fi
     if ! mv "$stage/new" "$dst"; then
       if [ -d "$stage/old" ]; then mv "$stage/old" "$dst"; fi
       return 1
     fi
-    rm -rf "$stage"
+    rm -rf "$stage" || return 1
   fi
-  printf '%s\n' "$digest" > "${CLAUDE_DIR}/.iroha-skills/$name"
+  printf '%s\n' "$digest" > "${CLAUDE_DIR}/.iroha-skills/$name" || return 1
+  echo "  $result: $name"
 }
 
 # remove_retired_rule <原本ディレクトリの絶対パス> <配置先の絶対パス>
