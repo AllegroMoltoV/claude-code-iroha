@@ -10,7 +10,7 @@
 # ではなくコピーを作る。そこで起動時に実際に symlink を作れるかを試し、作れない
 # 環境ではコピーへ自動的に切り替える。OS を判定せず、能力を判定する方式である。
 #
-# コピーの場合、配置先は原本から導かれる派生物として扱い、内容が異なれば原本の
+# 共通ルールのコピーは原本から導かれる派生物として扱い、内容が異なれば原本の
 # 内容で上書きする。配置先を編集しても次回の実行で失われるため、環境ごとの追加
 # は配置先ではなく原本側で管理すること。
 
@@ -87,41 +87,61 @@ link_rule() {
   fi
 }
 
-# link_dir <原本ディレクトリの絶対パス> <配置先の絶対パス>
-#
-# skill のようにディレクトリ単位で参照するものに使う。
-link_dir() {
-  local src="$1"
-  local dst="$2"
-  local name
-  name="$(basename "${dst}")"
+# ディレクトリ名と内容を照合する。空ディレクトリやリンクを含む配置は更新しない。
+skill_digest() (
+  set -o pipefail
+  cd "$1" || exit 1
+  local extra file
+  extra="$(find . \( ! -type d ! -type f \) -o \( -type d -empty \))" || exit 1
+  [ -z "$extra" ] || exit 1
+  find . -type f -print | LC_ALL=C sort | while IFS= read -r file; do
+    printf '%s\0' "$file"
+    git hash-object --stdin < "$file" || exit 1
+  done | git hash-object --stdin
+)
 
-  detect_link_mode
-
-  if [ ! -d "${src}" ]; then
-    echo "  [warn] 原本ディレクトリが見つからない: ${src}"
+# 全件の照合をルールの配置より先に済ませる。
+check_skill() {
+  local src="$1" dst="$2" name="${1##*/}" digest state
+  state="${CLAUDE_DIR}/.iroha-skills/$name"
+  [ -f "$src/SKILL.md" ] && [ ! -L "$src" ] || return 1
+  if [ -L "$dst" ]; then
+    [ -d "$dst" ] && [ "$(readlink "$dst")" = "$src" ] || return 1
     return 0
   fi
-
-  if [ "${LINK_MODE}" = "copy" ]; then
-    if [ -d "${dst}" ] && diff -rq "${src}" "${dst}" >/dev/null 2>&1; then
-      echo "  [skip] コピー済み: ${name}"
-    else
-      rm -rf "${dst}"
-      cp -R "${src}" "${dst}"
-      echo "  [run ] コピーした: ${name} (この環境は symlink 非対応)"
-    fi
-    return 0
-  fi
-
-  if [ -L "${dst}" ] && [ "$(readlink "${dst}")" = "${src}" ]; then
-    echo "  [skip] symlink 済み: ${name}"
-  elif [ -e "${dst}" ] && [ ! -L "${dst}" ]; then
-    echo "  [warn] ${dst} が symlink ではない実体のため変更しない"
+  [ ! -L "$state" ] && { [ ! -e "$state" ] || [ -f "$state" ]; } || return 1
+  [ -e "$dst" ] || return 0
+  [ -d "$dst" ] && [ "$LINK_MODE" = copy ] || return 1
+  digest="$(skill_digest "$dst")" || return 1
+  if [ -f "$state" ]; then
+    [ "$(cat "$state")" = "$digest" ] || return 1
   else
-    ln -sfn "${src}" "${dst}"
-    echo "  [run ] symlink を作成した: ${name}"
+    grep -Fqx "$name $digest" "$(dirname "${BASH_SOURCE[0]}")/skills-d2e3884.txt" || return 1
   fi
+}
+
+link_dir() {
+  local src="$1" dst="$2" name="${1##*/}" stage digest
+  check_skill "$src" "$dst" || return 1
+  if [ -L "$dst" ]; then return 0; fi
+  if [ "$LINK_MODE" = symlink ]; then
+    ln -s "$src" "$dst" && [ -L "$dst" ] || return 1
+    return 0
+  fi
+  mkdir -p "${CLAUDE_DIR}/.iroha-skills"
+  digest="$(skill_digest "$src")" || return 1
+  if ! diff -rq "$src" "$dst" >/dev/null 2>&1; then
+    stage="$(mktemp -d "${CLAUDE_DIR}/.iroha-skills/update.XXXXXXXX")"
+    cp -R "$src" "$stage/new" || return 1
+    diff -rq "$src" "$stage/new" >/dev/null || return 1
+    if [ -d "$dst" ]; then mv "$dst" "$stage/old" || return 1; fi
+    if ! mv "$stage/new" "$dst"; then
+      if [ -d "$stage/old" ]; then mv "$stage/old" "$dst"; fi
+      return 1
+    fi
+    rm -rf "$stage"
+  fi
+  printf '%s\n' "$digest" > "${CLAUDE_DIR}/.iroha-skills/$name"
 }
 
 # remove_retired_rule <原本ディレクトリの絶対パス> <配置先の絶対パス>

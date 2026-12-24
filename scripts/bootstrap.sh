@@ -96,6 +96,20 @@ fi
 echo "A. グローバル資産"
 # ---------------------------------------------------------------------------
 
+detect_link_mode
+for root in "${CLAUDE_DIR}/skills" "${CLAUDE_DIR}/.iroha-skills"; do
+  if [ -L "$root" ] || { [ -e "$root" ] && [ ! -d "$root" ]; }; then
+    echo "[fail] 配置先を確認してください: $root" >&2
+    exit 1
+  fi
+done
+for src in "${REPO_ROOT}"/skills/*/; do
+  src="${src%/}"
+  if ! check_skill "$src" "${CLAUDE_DIR}/skills/${src##*/}"; then
+    echo "[fail] 管理対象と確認できないスキルを保持します: ${src##*/}" >&2
+    exit 1
+  fi
+done
 mkdir -p "${CLAUDE_DIR}/rules"
 
 # local.md は PC 固有ルール専用の名前として予約する。リポジトリ側が同名を持つと、
