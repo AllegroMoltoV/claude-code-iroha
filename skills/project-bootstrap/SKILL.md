@@ -22,7 +22,7 @@ bash "${MY_CLAUDE_RULES}/scripts/bootstrap.sh"
 
 このスクリプトが行うのは次の内容である。リポジトリへは一切書き込まない。
 
-- `~/.claude/rules/` へのルール配置と、本 skill の symlink 登録
+- `~/.claude/rules/` へのルール配置と、スキルのリンクまたはコピー。管理外の同名スキルがあれば配置前に停止
 - git リポジトリの初期化 (ブランチは main)
 - `.git/info/exclude` への除外設定の追記
 - `.appendix`、`.tmp`、`.logs`、`.prompts/PLANS`、`.prompts/DISCUSSIONS`、`.prompts/MANUALS`、`.reports` の作成 (`.prompts/PLANS` と `.prompts/DISCUSSIONS` は Beads を使わないプロジェクト向け)
